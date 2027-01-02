@@ -89,43 +89,29 @@ class phenology_preprocessing():
         plant_list = list(plant_dict.keys())
         
         for plant in plant_list:
-            phenology_df = list(range(95))
-            
-            for index, (location, stn_id) in enumerate(stn_dict.items()):
-                plant_data = ['', '', '']
+            phenology_df = []
+            for location, stn_id in stn_dict.items():
+                # A KMA row contains the observations for the same station/year.
+                # Keep phase columns aligned, including missing observations.
                 phenology_in_location = new_phenology_data[new_phenology_data['지점'] == location]
-                for x in range(3):
-                    if x == 0:
-                        plant_data_x = phenology_in_location[f'{plant}'].to_string().split()
-                        plant_data[x] = list(filter(lambda x: len(x) > 7, plant_data_x))
-                    else:
-                        plant_data_x = phenology_in_location[f'{plant}.{x * 2}'].to_string().split()
-                        plant_data[x] = list(filter(lambda x: len(x) > 7, plant_data_x))
+                plant_phenology_df = pd.DataFrame(index=phenology_in_location.index)
+                plant_phenology_df['location'] = stn_id['name_en']
+                for i, phase in enumerate(['bud_burst', 'flowering', 'fullbloom']):
+                    source_column = plant if i == 0 else f'{plant}.{i * 2}'
+                    dates = pd.to_datetime(
+                        phenology_in_location[source_column], errors='coerce', format='mixed'
+                    )
+                    plant_phenology_df[f'{phase}_date'] = dates
+                    plant_phenology_df[f'{phase}_days'] = dates.dt.dayofyear - 1
 
-                result = ['', '', '']
-                period = ['', '', '']
-                
-                for x in range(3):
-                    dates = pd.to_datetime(plant_data[x], errors='coerce')
-                    days_of_year = (dates - pd.to_datetime(dates.year, format = '%Y')) / pd.Timedelta(days = 1)
-                    result[x] = dict(zip(plant_data[x], days_of_year))
-                    period[x] = len(result[x])
-                period = max(period)
-                
-                plant_phenology_df = pd.DataFrame(columns= ['location', 'bud_burst_date', 'bud_burst_days',
-                                                            'flowering_date', 'flowering_days', 'fullbloom_date', 'fullbloom_days'])
-                plant_phenology_df['location'] = [stn_id['name_en']] * period
-                
-                for i in range(3):
-                    column_name_date = ['bud_burst_date', 'flowering_date', 'fullbloom_date'][i]
-                    column_name_days = ['bud_burst_days', 'flowering_days', 'fullbloom_days'][i]
-                    plant_phenology_df.loc[:len(result[i]) -1, column_name_date] = list(result[i].keys())
-                    plant_phenology_df.loc[:len(result[i])-1, column_name_days] = list(result[i].values())
-                
-                phenology_df[index] = plant_phenology_df
-            
+                # Do not emit a synthetic row for an unobserved station/year.
+                plant_phenology_df = plant_phenology_df.dropna(
+                    subset=['bud_burst_date', 'flowering_date', 'fullbloom_date'],
+                    how='all'
+                )
+                phenology_df.append(plant_phenology_df)
+
             processed_new_phenology_data = pd.concat(phenology_df)
-            
             date_columns = ['bud_burst_date', 'flowering_date', 'fullbloom_date']
             processed_new_phenology_data[date_columns] = processed_new_phenology_data[date_columns].apply(
                 pd.to_datetime, errors='coerce')
